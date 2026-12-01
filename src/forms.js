@@ -52,7 +52,7 @@ export async function handleFormSubmit(event) {
     }catch{if(!current())return;}
     return 'Platform changes saved; Shop synchronization is not confirmed. Refresh Client status and ask the Master Admin to reconcile any recorded pending request before another Shop write.';
   };
-  if(['client-lifecycle','config-recovery','provision-recovery','public-environment'].includes(type)) {
+  if(['client-lifecycle','config-recovery','provision-recovery','managed-provider-recovery','public-environment'].includes(type)) {
     // main.js owns the busy flag for the entire submit/refresh lifecycle.
     const client=selected,action=event.submitter?.value;
     if(!clientDataMatches(client))return;
@@ -63,6 +63,14 @@ export async function handleFormSubmit(event) {
       }
       if(type==='client-lifecycle')await rpc('platform_client_lifecycle',{p_client:client.id,p_action:action,p_reason:value('reason'),p_project_ref:value('project_ref')||null});
       if(type==='provision-recovery')await rpc('platform_provision_reconcile',{p_client:client.id,p_request:value('request_id'),p_action:action,p_reason:value('reason')});
+      if(type==='managed-provider-recovery'){
+        if(pState.currentUser.role!=='master_admin')throw Error('Managed provider reconciliation requires the master administrator.');
+        const completed=value('completed');
+        if(!['true','false'].includes(completed))throw Error('Select the provider outcome confirmed by read-back.');
+        const confirmed=await confirmDialog({title:'Record provider outcome?',message:`This records ${completed==='true'?'the original write as completed':'the original write as not completed'} for ${value('stage')} and clears its uncertainty fence for this request. Continue only if your current provider read-back proves that outcome.`,confirmLabel:'Record verified outcome',danger:true});
+        if(!confirmed)return;
+        await rpc('platform_managed_confirm',{p_request:value('request_id'),p_stage:value('stage'),p_reference:value('provider_reference'),p_reason:value('reason'),p_completed:completed==='true'});
+      }
       if(type==='config-recovery'){
         const {data,error}=await pb.functions.invoke('platform-config',{body:{client_id:client.id,request_id:value('request_id'),action:'recover',recovery_action:action,reason:value('reason')}});
         if(error || data?.error){let body=data;try{body ||= await error.context.clone().json();}catch{}throw Error(body?.error || 'Recovery response unavailable. Refresh server status.');}
